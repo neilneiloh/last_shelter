@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TERMINAL ZERO: MARIE'S PROTOCOL (BANDIT UPDATE)</title>
+    <style>
+        /* =========================================
+           CSS: RETRO / CRT / TERMINAL AESTHETICS
+           ========================================= */
+        :root {
+            --bg-color: #020202;
+            --term-color: #e0e0e0;
+            --term-dim: #555555;
+            --accent-color: #ffffff;
+            --alert-color: #ff3333;
+            --rare-color: #ffff00;
+            --panel-border: #222222;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: var(--bg-color);
+            color: var(--term-color);
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden;
+            font-size: 16px;
+        }
+
+        /* SVG Filters for Posterize/VHS Effect */
+        .svg-filters {
+            position: absolute;
+            width: 0;
+            height: 0;
+            pointer-events: none;
+        }
+
+        /* CRT Scanlines Effect */
+        #crt-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: linear-gradient(
+                to bottom,
+                rgba(255,255,255,0),
+                rgba(255,255,255,0) 50%,
+                rgba(0,0,0,0.15) 50%,
+                rgba(0,0,0,0.15)
+            );
+            background-size: 100% 4px;
+            pointer-events: none;
+            z-index: 999;
+            box-shadow: inset 0 0 100px rgba(0,0,0,0.9);
+        }
+
+        /* Main Container Grid (Fullscreen Layout) */
+        #terminal-container {
+            display: grid;
+            grid-template-columns: 1fr 350px;
+            grid-template-rows: auto 1fr auto;
+            grid-template-areas:
+                "header header"
+                "main sidebar"
+                "footer sidebar";
+            height: 100vh;
+            width: 100vw;
+            padding: 15px;
+            gap: 15px;
+        }
+
+        /* Panels */
+        .panel-header {
+            grid-area: header;
+            border-bottom: 2px solid var(--term-color);
+            padding-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+        }
+
+        .panel-main {
+            grid-area: main;
+            overflow-y: auto;
+            border: 1px solid var(--panel-border);
+            padding: 20px;
+            background: #080808;
+            box-shadow: inset 0 0 30px rgba(0,0,0,0.9);
+            font-size: 1.1rem;
+            line-height: 1.6;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .panel-controls {
+            grid-area: footer;
+            border-top: 2px solid var(--term-color);
+            padding-top: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            min-height: 120px;
+        }
+
+        .panel-sidebar {
+            grid-area: sidebar;
+            border-left: 2px solid var(--term-color);
+            padding-left: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        /* UI Elements */
+        h1, h2, h3 { margin: 0; text-transform: uppercase; letter-spacing: 2px; }
+        
+        .ascii-art {
+            white-space: pre;
+            font-size: 10px;
+            line-height: 10px;
+            color: var(--term-dim);
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .log-entry { margin-bottom: 15px; opacity: 0.9; border-bottom: 1px dashed #1a1a1a; padding-bottom: 10px;}
+        .log-entry.new { color: var(--accent-color); font-weight: bold; }
+        .log-entry.alert { color: var(--alert-color); }
+        .log-entry.rare { color: var(--rare-color); }
+
+        .time-stamp { color: var(--term-dim); font-size: 0.9em; margin-right: 8px; }
+
+        /* Milder VHS / Posterize Filter Class for Images */
+        .vhs-img {
+            display: block;
+            max-width: 100%;
+            width: 100%;
+            margin: 10px 0;
+            border: 2px solid var(--term-dim);
+            opacity: 0.9;
+            filter: url(#posterize) contrast(1.1) saturate(1.1) sepia(0.15);
+            mix-blend-mode: hard-light;
+        }
+
+        /* Buttons */
+        button {
+            background: transparent;
+            border: 1px solid var(--term-dim);
+            color: var(--term-color);
+            padding: 10px 15px;
+            cursor: pointer;
+            font-family: inherit;
+            text-transform: uppercase;
+            transition: all 0.1s;
+            margin: 5px;
+            display: inline-block;
+        }
+
+        button:hover:not(:disabled) {
+            background: var(--term-color);
+            color: var(--bg-color);
+            border-color: var(--term-color);
+        }
+
+        button:disabled {
+            opacity: 0.3;
+            cursor: not-allowed;
+            border-style: dotted;
+        }
+
+        /* Sidebar Stats */
+        .stat-box {
+            border: 1px dashed var(--term-dim);
+            padding: 10px;
+            background: #050505;
+        }
+        .stat-row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+        .stat-label { color: var(--term-dim); }
+        .stat-value { font-weight: bold; }
+
+        .portrait-container {
+            border: 1px solid var(--term-color);
+            padding: 5px;
+            text-align: center;
+            background: #000;
+        }
+
+        .portrait-container img {
+            width: 100%;
+            height: auto;
+            max-height: 200px;
+            object-fit: cover;
+        }
+
+        .blink { animation: blinker 1s linear infinite; }
+        @keyframes blinker { 50% { opacity: 0; } }
+
+        /* Retro Scrollbar */
+        ::-webkit-scrollbar { width: 10px; }
+        ::-webkit-scrollbar-track { background: #000; border-left: 1px solid #333; }
+        ::-webkit-scrollbar-thumb { background: #444; border: 1px solid #000; }
+        
+        .hidden { display: none !important; }
+        .text-center { text-align: center; }
+        .flex-col { display: flex; flex-direction: column; }
+    </style>
+</head>
+<body>
+
+    <svg class="svg-filters">
+        <filter id="posterize">
+            <feComponentTransfer>
+                <feFuncR type="discrete" tableValues="0 0.15 0.3 0.45 0.6 0.75 0.9 1"/>
+                <feFuncG type="discrete" tableValues="0 0.15 0.3 0.45 0.6 0.75 0.9 1"/>
+                <feFuncB type="discrete" tableValues="0 0.15 0.3 0.45 0.6 0.75 0.9 1"/>
+            </feComponentTransfer>
+        </filter>
+    </svg>
+
+    <div id="crt-overlay"></div>
+
+    <div id="terminal-container">
+        <header class="panel-header">
+            <div id="header-left">
+                <h1>TERMINAL ZERO</h1>
+                <small>SYS.VER.5.1 // SUBJECT: MARIE // <span id="game-phase" class="blink">STANDBY</span></small>
+            </div>
+            <div id="header-right" style="text-align: right;">
+                <div id="clock-display" class="hidden">IMPACT IN: <span id="timer-val" style="font-weight:bold;">90</span>s</div>
+            </div>
+        </header>
+
+        <main id="main-display" class="panel-main">
+            <div id="intro-screen" class="text-center flex-col" style="justify-content: center; height: 100%;">
+                <div class="ascii-art">
+      _    _  ___  ______ _   _ _____ _   _ _____ 
+     | |  | |/ _ \ | ___ \ \ | |_   _| \ | |  __ \
+     | |  | / /_\ \| |_/ /  \| | | | |  \| | |  \/
+     | |/\| |  _  ||    /| . ` | | | | . ` | | __ 
+     \  /\  / | | || |\ \| |\  |_| |_| |\  | |_\ \
+      \/  \/\_| |_/\_| \_\_| \_/\___/\_| \_/\____/
+                </div>
+                <p>INDIVIDUAL SURVIVAL SIMULATION</p>
+                <br>
+                <p><strong>TEST SUBJECT: MARIE</strong></p>
+                <p>Radar has detected a hostile missile launch.</p>
+                <p>You have 90 SECONDS to scavenge supplies.</p>
+                <br>
+                <button id="btn-start" onclick="Game.init()">INITIATE PROTOCOL</button>
+            </div>
+            <div id="log-container"></div>
+        </main>
+
+        <aside class="panel-sidebar">
+            <div class="portrait-container">
+                <div style="font-size:0.8em; margin-bottom:5px; border-bottom:1px solid #555;">ID: MARIE_084</div>
+                <img id="portrait-img" src="https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=300&q=80" class="vhs-img" alt="Marie Portrait">
+            </div>
+
+            <div class="stat-box">
+                <h3 style="margin-bottom: 10px; border-bottom: 1px dotted #555;">SYS CLOCK</h3>
+                <div id="day-display" class="hidden stat-row">
+                    <span class="stat-label">DAY:</span> 
+                    <span id="day-val" class="stat-value">1</span>
+                </div>
+                <div id="time-display" class="hidden stat-row">
+                    <span class="stat-label">TIME:</span> 
+                    <span id="time-val" class="stat-value">08:00 AM</span>
+                </div>
+            </div>
+
+            <div id="status-panel" class="stat-box">
+                <h3 style="margin-bottom: 10px; border-bottom: 1px dotted #555;">VITALS</h3>
+                <div id="crew-list"></div>
+            </div>
+
+            <div class="stat-box" style="flex-grow: 1;">
+                <h3 style="margin-bottom: 10px; border-bottom: 1px dotted #555;">INVENTORY</h3>
+                <div id="resource-display"></div>
+            </div>
+        </aside>
+
+        <footer class="panel-controls">
+            <h3>COMMAND PANEL</h3>
+            <div id="action-buttons"></div>
+        </footer>
+    </div>
+
+<script>
+/**
+ * =================================================================================
+ * GAME ARCHITECTURE (UPDATED: FIXED SCAVENGE BUTTONS & MILDER POSTERIZE)
+ * =================================================================================
+ */
+
+const CONFIG = {
+    SCAVENGE_TIME: 90,
+    STARTING_SANITY: 100,
+    STARTING_HEALTH: 100,
+    HUNGER_THRESHOLD: 4, 
+    THIRST_THRESHOLD: 3, 
+    MAX_LOG_ENTRIES: 60
+};
+
+const ITEMS = {
+    SOUP: { id: 'soup', name: 'Canned Soup', type: 'resource' },
+    WATER: { id: 'water', name: 'Water Bottle', type: 'resource' },
+    RADIO: { id: 'radio', name: 'Old Radio', type: 'tool' },
+    MASK: { id: 'mask', name: 'Gas Mask', type: 'tool' },
+    MEDKIT: { id: 'medkit', name: 'Medkit', type: 'consumable' },
+    RIFLE: { id: 'rifle', name: 'Hunting Rifle', type: 'weapon' },
+    MAP: { id: 'map', name: 'Local Map', type: 'tool' },
+    FLASHLIGHT: { id: 'flashlight', name: 'Flashlight', type: 'tool' },
+    BOOK: { id: 'book', name: 'BoyScout Book', type: 'entertainment' },
+    CARDS: { id: 'cards', name: 'Deck of Cards', type: 'entertainment' }
+};
+
+const LOCATIONS = [
+    { name: 'Kitchen', items: ['SOUP', 'SOUP', 'WATER', 'WATER', 'RADIO'] },
+    { name: 'Bedroom', items: ['MEDKIT', 'CLOTHES', 'BOOK'] },
+    { name: 'Basement', items: ['RIFLE', 'FLASHLIGHT', 'WATER'] },
+    { name: 'Bathroom', items: ['MEDKIT', 'WATER'] },
+    { name: 'Living Room', items: ['CARDS', 'MAP', 'SOUP'] }
+];
+
+/* --- BANDIT DATABASE (SAFE & THEMATIC) --- */
+const BANDIT_SCENARIOS = [
+    {
+        intro: "They tackled you to the ground and pinned you firmly against the concrete...",
+        gif: "https://media.giphy.com/media/xT9IgusfDcqpPFzjdS/giphy.gif" 
+    },
+    {
+        intro: "One of them smiled grotesquely as the others began to rummage through your supplies...",
+        gif: "https://media.giphy.com/media/Y4hl1iKk2H0ti/giphy.gif"
+    },
+    {
+        intro: "As soon as you opened the door, they grabbed you, demanding all your rations...",
+        gif: "https://media.giphy.com/media/3o7TKSjRrfIPjeiVyM/giphy.gif"
+    },
+    {
+        intro: "They beat you mercilessly while laughing, tossing your bunker into complete disarray...",
+        gif: "https://media.giphy.com/media/26n6WvwCRGQzmbqXm/giphy.gif"
+    },
+    {
+        intro: "You didn't even notice them until they were right on top of you, weapons drawn...",
+        gif: "https://media.giphy.com/media/3o7aD2saal6gKeW1vG/giphy.gif"
+    },
+    {
+        intro: "They gagged you to keep you quiet while they methodically destroyed your shelter...",
+        gif: "https://media.giphy.com/media/l41YlW8j9WkE4B83C/giphy.gif"
+    }
+];
+
+const MANDATORY_PHRASE = "The bandit scavengers capture you, brutalizing you for a few hours before leaving you tossed aside, bleeding in your own bunker.";
+
+const EVENTS = [
+    {
+        id: 'silence',
+        text: 'The bunker is completely silent. Marie can only hear her own breathing.',
+        type: 'narrative',
+        timeCost: 60
+    },
+    {
+        id: 'spider',
+        text: 'A giant mutated spider has entered through the ventilation shaft.',
+        timeCost: 30,
+        choices: [
+            { text: 'Use Rifle', req: 'RIFLE', result: 'kill_spider_safe' },
+            { text: 'Attack barehanded', req: null, result: 'kill_spider_dmg' }
+        ]
+    },
+    {
+        id: 'merchant',
+        text: 'Someone knocks rhythmically on the reinforced door. They claim to have "good merchandise".',
+        timeCost: 45,
+        choices: [
+            { text: 'OPEN DOOR (GAMBLE)', req: null, result: 'open_door_gamble' },
+            { text: 'IGNORE THEM', req: null, result: 'sanity_loss' }
+        ]
+    },
+    {
+        id: 'leak',
+        text: 'Radiation leak detected in sector C!',
+        timeCost: 120,
+        choices: [
+            { text: 'Repair with Mask', req: 'MASK', result: 'fix_leak' },
+            { text: 'Cover it with clothes', req: null, result: 'fix_leak_sick' }
+        ]
+    }
+];
+
+/* --- CORE ENGINE --- */
+
+class GameEngine {
+    constructor() {
+        this.state = 'MENU';
+        this.day = 0;
+        this.timeInMinutes = 480; // 08:00 AM
+        this.timer = null;
+        this.inventory = {};
+        this.supplies = { soup: 0, water: 0 };
+        this.crew = [{ name: 'Marie', health: CONFIG.STARTING_HEALTH, sanity: CONFIG.STARTING_SANITY, hunger: 0, thirst: 0 }];
+        this.scavengeTimeLeft = 0;
+    }
+
+    init() {
+        UI.hide('intro-screen');
+        UI.show('clock-display');
+        document.getElementById('game-phase').innerText = 'SCAVENGING';
+        this.startScavengePhase();
+    }
+
+    getFormattedTime() {
+        let h = Math.floor(this.timeInMinutes / 60) % 24;
+        let m = this.timeInMinutes % 60;
+        let ampm = h >= 12 ? 'PM' : 'AM';
+        h = h % 12;
+        h = h ? h : 12; 
+        let mStr = m < 10 ? '0' + m : m;
+        return `${h}:${mStr} ${ampm}`;
+    }
+
+    advanceTime(minutes) {
+        this.timeInMinutes += minutes;
+        UI.updateClock(this.getFormattedTime());
+    }
+
+    /* === SCAVENGE PHASE === */
+    startScavengePhase() {
+        this.state = 'SCAVENGE';
+        this.scavengeTimeLeft = CONFIG.SCAVENGE_TIME;
+        this.inventory = {};
+        this.supplies = { soup: 0, water: 0 };
+        
+        UI.clearLog();
+        UI.log(">>> EMERGENCY ALERT: INBOUND MISSILE DETECTED", "alert");
+        this.startTimer();
+        this.renderScavengeOptions();
+    }
+
+    startTimer() {
+        UI.updateTimer(this.scavengeTimeLeft);
+        this.timer = setInterval(() => {
+            this.scavengeTimeLeft--;
+            UI.updateTimer(this.scavengeTimeLeft);
+            if (this.scavengeTimeLeft <= 0) this.endScavengePhase(true);
+        }, 1000);
+    }
+
+    renderScavengeOptions() {
+        let actions = LOCATIONS.map((loc, index) => ({
+            label: `SEARCH: ${loc.name}`,
+            onClick: () => this.exploreLocation(index)
+        }));
+        actions.push({ label: ">> ENTER BUNKER <<", onClick: () => this.endScavengePhase(false) });
+        UI.setActions(actions);
+    }
+
+    exploreLocation(locIndex) {
+        if (this.state !== 'SCAVENGE') return;
+        const loc = LOCATIONS[locIndex];
+        this.scavengeTimeLeft -= (3 + Math.floor(Math.random() * 3));
+        UI.updateTimer(this.scavengeTimeLeft);
+
+        const itemKey = loc.items[Math.floor(Math.random() * loc.items.length)];
+        if (ITEMS[itemKey]) {
+            UI.log(`Found: [${ITEMS[itemKey].name}] in ${loc.name}`, "new");
+            this.addItem(itemKey);
+        } else {
+            UI.log(`Nothing useful in ${loc.name}...`, "alert");
+        }
+
+        // Re-enable buttons after a short delay (cooldown) during scavenge phase
+        if (this.scavengeTimeLeft > 0) {
+            setTimeout(() => {
+                if (this.state === 'SCAVENGE') this.renderScavengeOptions();
+            }, 250);
+        }
+    }
+
+    addItem(itemKey) {
+        if (itemKey === 'SOUP') this.supplies.soup++;
+        else if (itemKey === 'WATER') this.supplies.water++;
+        else {
+            if (!this.inventory[itemKey]) this.inventory[itemKey] = 0;
+            this.inventory[itemKey]++;
+        }
+        UI.renderInventory();
+    }
+
+    endScavengePhase(forced) {
+        clearInterval(this.timer);
+        this.state = 'TRANSITION';
+        document.getElementById('game-phase').innerText = 'SEALED';
+        document.getElementById('game-phase').classList.remove('blink');
+        UI.hide('clock-display');
+        UI.setActions([]);
+        
+        if (forced) {
+            UI.log("THE SHOCKWAVE HITS YOU HARD!", "alert");
+            this.crew[0].health -= 20; 
+        } else {
+            UI.log("You entered the bunker safely and sealed the hatch.", "new");
+        }
+        setTimeout(() => this.startBunkerLife(), 2500);
+    }
+
+    /* === BUNKER SURVIVAL PHASE === */
+    startBunkerLife() {
+        this.state = 'BUNKER_DAY';
+        this.day = 1;
+        this.timeInMinutes = 480; 
+        UI.clearLog();
+        UI.show('day-display');
+        UI.show('time-display');
+        UI.updateDay(this.day);
+        UI.updateClock(this.getFormattedTime());
+        this.renderDailyReport();
+    }
+
+    renderDailyReport() {
+        UI.log(`--- DAY ${this.day} ---`, "new");
+        
+        if (this.crew[0].health <= 0) {
+            this.gameOver("Marie succumbed to her injuries.");
+            return;
+        }
+        if (this.crew[0].sanity <= 0) {
+            this.gameOver("Marie lost her mind and opened the hatch to the wasteland.");
+            return;
+        }
+
+        this.triggerRandomEvent();
+    }
+
+    triggerRandomEvent() {
+        const roll = Math.random();
+        let event = null;
+
+        if (roll < 0.25) event = EVENTS.find(e => e.id === 'merchant');
+        else if (roll < 0.5) event = EVENTS.find(e => e.id === 'spider');
+        else if (roll < 0.7) event = EVENTS.find(e => e.id === 'leak');
+        else event = EVENTS.find(e => e.id === 'silence');
+
+        UI.log(event.text);
+
+        if (event.choices) {
+            let actions = event.choices.map(c => ({
+                label: c.req ? `[${ITEMS[c.req].name}] ${c.text}` : c.text,
+                disabled: c.req && !this.inventory[c.req],
+                onClick: () => {
+                    this.advanceTime(event.timeCost);
+                    this.resolveEvent(c.result);
+                }
+            }));
+            UI.setActions(actions);
+        } else {
+            UI.setActions([{ label: "CONTINUE", onClick: () => {
+                this.advanceTime(event.timeCost);
+                this.nightPhase();
+            }}]);
+        }
+    }
+
+    resolveEvent(resultType) {
+        const marie = this.crew[0];
+        let delayNextPhase = 2000;
+        
+        switch(resultType) {
+            case 'open_door_gamble':
+                if (Math.random() < 0.25) {
+                    UI.log("A miracle! It wasn't a raider, but a deserting combat medic.", "rare");
+                    UI.log("He hands you a Medkit and flees in terror.", "new");
+                    this.addItem('MEDKIT');
+                } else {
+                    const scenario = BANDIT_SCENARIOS[Math.floor(Math.random() * BANDIT_SCENARIOS.length)];
+                    UI.log(scenario.intro, "alert");
+                    UI.log(MANDATORY_PHRASE, "alert", scenario.gif);
+                    
+                    marie.health -= 15;
+                    marie.sanity -= 15;
+                    this.advanceTime(180); 
+                    UI.log("RESULT: -15 HEALTH, -15 SANITY", "alert");
+                    delayNextPhase = 4500;
+                }
+                break;
+
+            case 'sanity_loss':
+                UI.log("You decide not to risk it. The paranoia builds up.", "alert");
+                marie.sanity -= 10;
+                break;
+                
+            case 'kill_spider_safe':
+                UI.log("Rifle fired. Spider dead. Dinner served.", "new");
+                this.supplies.soup++;
+                break;
+                
+            case 'kill_spider_dmg':
+                UI.log("You killed it, but it managed to bite your arm.", "alert");
+                marie.health -= 10;
+                break;
+
+            case 'fix_leak':
+                UI.log("Radiation leak sealed successfully using the Gas Mask.");
+                break;
+
+            case 'fix_leak_sick':
+                UI.log("You exposed yourself to heavy radiation.", "alert");
+                marie.health -= 15;
+                break;
+        }
+        
+        UI.renderCrew();
+        
+        if (this.timeInMinutes < 1200) { 
+            this.timeInMinutes = 1200; 
+            UI.updateClock(this.getFormattedTime());
+        }
+
+        setTimeout(() => this.nightPhase(), delayNextPhase);
+    }
+
+    nightPhase() {
+        this.state = 'BUNKER_NIGHT';
+        document.getElementById('game-phase').innerText = 'NIGHT CYCLE';
+        UI.log("--- NIGHTFALL: RATIONING ---");
+        
+        UI.setActions([
+            {
+                label: "DRINK WATER (-1)", disabled: this.supplies.water < 1,
+                onClick: () => this.applyRations(true, false)
+            },
+            {
+                label: "EAT SOUP (-1)", disabled: this.supplies.soup < 1,
+                onClick: () => this.applyRations(false, true)
+            },
+            {
+                label: "FULL MEAL (-1 EACH)", disabled: this.supplies.water < 1 || this.supplies.soup < 1,
+                onClick: () => this.applyRations(true, true)
+            },
+            {
+                label: "FAST (DANGEROUS)",
+                onClick: () => this.applyRations(false, false)
+            }
+        ]);
+    }
+
+    applyRations(water, soup) {
+        const m = this.crew[0];
+        
+        if (water) { this.supplies.water--; m.thirst = 0; m.sanity += 5; }
+        else { m.thirst++; if(m.thirst >= CONFIG.THIRST_THRESHOLD) m.health -= 15; }
+
+        if (soup) { this.supplies.soup--; m.hunger = 0; m.health += 5; }
+        else { m.hunger++; m.sanity -= 5; if(m.hunger >= CONFIG.HUNGER_THRESHOLD) m.health -= 10; }
+
+        m.health = Math.min(100, m.health);
+        m.sanity = Math.min(100, m.sanity);
+
+        UI.renderInventory();
+        UI.renderCrew();
+        this.advanceTime(480); 
+        this.nextDay();
+    }
+
+    nextDay() {
+        this.day++;
+        UI.updateDay(this.day);
+        document.getElementById('game-phase').innerText = 'DAY CYCLE';
+        if (this.day > 15) this.gameWin();
+        else this.renderDailyReport();
+    }
+
+    gameWin() {
+        UI.clearLog();
+        UI.setActions([]);
+        UI.log(">>> RESCUE SIGNAL CONFIRMED <<<", "new");
+        UI.log(`Marie survived for ${this.day} days until the military arrived.`, "new");
+        UI.setActions([{ label: "REBOOT SYSTEM", onClick: () => location.reload() }]);
+    }
+
+    gameOver(reason) {
+        UI.clearLog();
+        UI.setActions([]);
+        document.getElementById('game-phase').innerText = 'FATAL ERROR';
+        document.getElementById('game-phase').classList.add('blink');
+        UI.log(">>> VITAL SIGNAL LOST <<<", "alert");
+        UI.log(reason, "alert");
+        UI.setActions([{ label: "REBOOT SYSTEM", onClick: () => location.reload() }]);
+    }
+}
+
+/* --- UI MANAGER --- */
+class UIManager {
+    constructor() {
+        this.logContainer = document.getElementById('log-container');
+        this.actionContainer = document.getElementById('action-buttons');
+        this.crewContainer = document.getElementById('crew-list');
+        this.invContainer = document.getElementById('resource-display');
+    }
+
+    show(id) { document.getElementById(id).classList.remove('hidden'); }
+    hide(id) { document.getElementById(id).classList.add('hidden'); }
+
+    log(text, type = 'normal', imgUrl = null) {
+        const div = document.createElement('div');
+        div.className = `log-entry ${type}`;
+        
+        let timeStr = "";
+        if (Game.state !== 'SCAVENGE' && Game.state !== 'MENU') {
+            timeStr = Game.getFormattedTime();
+        } else {
+            timeStr = "SYS";
+        }
+        
+        let content = `<span class="time-stamp">[${timeStr}]</span> ${text}`;
+        
+        if (imgUrl) {
+            content += `<br><img src="${imgUrl}" class="vhs-img" alt="Terminal Visual Data">`;
+        }
+
+        div.innerHTML = content;
+        
+        this.logContainer.appendChild(div);
+        this.logContainer.scrollTop = this.logContainer.scrollHeight;
+
+        if (this.logContainer.children.length > CONFIG.MAX_LOG_ENTRIES) {
+            this.logContainer.removeChild(this.logContainer.firstChild);
+        }
+    }
+
+    clearLog() { this.logContainer.innerHTML = ''; }
+
+    updateTimer(val) {
+        const el = document.getElementById('timer-val');
+        el.innerText = val;
+        el.style.color = val < 10 ? 'var(--alert-color)' : 'inherit';
+    }
+
+    updateDay(val) { document.getElementById('day-val').innerText = val; }
+    updateClock(val) { document.getElementById('time-val').innerText = val; }
+
+    disableAllActions() {
+        const buttons = this.actionContainer.querySelectorAll('button');
+        buttons.forEach(btn => btn.disabled = true);
+    }
+
+    setActions(actions) {
+        this.actionContainer.innerHTML = '';
+        actions.forEach(act => {
+            const btn = document.createElement('button');
+            btn.innerText = act.label;
+            btn.disabled = act.disabled || false;
+            
+            btn.onclick = (e) => {
+                this.disableAllActions();
+                act.onClick(e);
+            };
+            this.actionContainer.appendChild(btn);
+        });
+    }
+
+    renderCrew() {
+        this.crewContainer.innerHTML = '';
+        Game.crew.forEach(m => {
+            const div = document.createElement('div');
+            div.className = 'flex-col';
+            let status = m.health <= 0 ? '[DEAD]' : (m.health < 40 ? '[CRITICAL]' : '[STABLE]');
+            let color = m.health < 30 ? 'var(--alert-color)' : (m.health < 70 ? 'orange' : 'var(--term-color)');
+            div.innerHTML = `
+                <div class="stat-row">
+                    <span class="stat-label">STATUS:</span> 
+                    <span style="color:${color}">${status}</span>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-label">HP:</span> 
+                    <span class="stat-value">${m.health}%</span>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-label">SANITY:</span> 
+                    <span class="stat-value">${m.sanity}%</span>
+                </div>
+            `;
+            this.crewContainer.appendChild(div);
+        });
+    }
+
+    renderInventory() {
+        let html = `
+            <div class="stat-row">
+                <span class="stat-label">SOUP:</span> <span class="stat-value">${Game.supplies.soup}</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">WATER:</span> <span class="stat-value">${Game.supplies.water}</span>
+            </div>
+            <div style="margin-top:10px; display:flex; flex-wrap:wrap; gap:5px;">
+        `;
+        
+        Object.keys(Game.inventory).forEach(k => {
+            if (Game.inventory[k] > 0) {
+                html += `<span style="font-size:0.8em; border:1px solid #444; padding:2px 5px; background:#111;">${ITEMS[k].name}</span>`;
+            }
+        });
+        html += `</div>`;
+        this.invContainer.innerHTML = html;
+    }
+}
+
+// Initialization
+const UI = new UIManager();
+const Game = new GameEngine();
+
+UI.renderCrew();
+UI.renderInventory();
+
+</script>
+</body>
+</html>
